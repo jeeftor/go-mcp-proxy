@@ -241,5 +241,6 @@ Logging:
 
 ```bash
 make test
+make blackbox
 make build
 ```

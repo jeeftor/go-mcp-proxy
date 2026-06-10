@@ -1,4 +1,4 @@
-.PHONY: help test build release-check release-snapshot release clean
+.PHONY: help test blackbox build release-check release-snapshot release clean
 
 GOCACHE ?= $(CURDIR)/.cache/go-build
 GOMODCACHE ?= $(CURDIR)/.cache/gomod
@@ -10,6 +10,9 @@ help: ## Show available targets.
 
 test: ## Run Go tests.
 	$(GOENV) go test ./...
+
+blackbox: ## Run binary-level CLI tests.
+	$(GOENV) go test ./test/blackbox -count=1
 
 build: ## Build go-mcp-proxy.
 	$(GOENV) go build -o bin/go-mcp-proxy .
