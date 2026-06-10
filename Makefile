@@ -1,0 +1,27 @@
+.PHONY: help test build release-check release-snapshot release clean
+
+GOCACHE ?= $(CURDIR)/.cache/go-build
+GOMODCACHE ?= $(CURDIR)/.cache/gomod
+GOENV = GOSUMDB=off GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE)
+GORELEASER ?= go run github.com/goreleaser/goreleaser/v2@v2.16.0
+
+help: ## Show available targets.
+	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+test: ## Run Go tests.
+	$(GOENV) go test ./...
+
+build: ## Build go-mcp-proxy.
+	$(GOENV) go build -o bin/go-mcp-proxy .
+
+release-check: ## Validate the GoReleaser configuration.
+	$(GOENV) $(GORELEASER) check
+
+release-snapshot: ## Build local snapshot release artifacts.
+	$(GOENV) $(GORELEASER) release --snapshot --clean
+
+release: ## Build tagged release artifacts with GoReleaser.
+	$(GOENV) $(GORELEASER) release --clean
+
+clean: ## Remove local build outputs and caches.
+	rm -rf bin dist .cache

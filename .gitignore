@@ -1,0 +1,13 @@
+# Local configuration and secrets
+.env
+.env.*
+*.env
+in/*.env
+!.env.example
+!*.env.example
+!in/*.env.example
+
+# Build and release output
+.cache/
+bin/
+dist/
