@@ -256,3 +256,14 @@ make test
 make blackbox
 make build
 ```
+
+### Live Remote Smoke Test
+
+`test/live` is gated so normal test runs do not contact a real MCP server. Point it at a local, ignored env file to start `go-mcp-proxy` as a stdio child process, connect with the Go MCP SDK, and run a read-only `ListTools` smoke test:
+
+```bash
+GO_MCP_PROXY_LIVE_ENV_FILE=./in/ha-mcp.env go test ./test/live -count=1
+GO_MCP_PROXY_LIVE_ENV_FILE=./in/ha-mcp.env make live-smoke
+```
+
+If `GO_MCP_PROXY_LIVE_ENV_FILE` is not set, the live test skips.
