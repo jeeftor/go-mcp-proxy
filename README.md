@@ -24,7 +24,7 @@ make release-check
 make release-snapshot
 ```
 
-`make release` builds tagged release artifacts. SCM publishing is disabled in `.goreleaser.yaml` so local release checks cannot publish accidentally. Remove `release.disable: true` only when you are intentionally cutting a public release from the configured remote.
+`make release` builds and publishes tagged release artifacts using the configured GoReleaser publisher credentials. The GitHub release workflow runs GoReleaser for `v*` tags. Use `make release-check` and `make release-snapshot` for local validation without publishing.
 
 ## Remote MCP Server to Stdio
 

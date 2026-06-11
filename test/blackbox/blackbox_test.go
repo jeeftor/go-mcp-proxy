@@ -2,12 +2,19 @@ package blackbox_test
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 var binaryPath string
@@ -115,6 +122,86 @@ SSE_URL=https://example.com/mcp
 	}
 }
 
+func TestBinaryEnvFileProxiesLocalMCPTransports(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		transport string
+		path      string
+		server    func(*mcp.Server) http.Handler
+	}{
+		{
+			name:      "sse",
+			transport: "sse",
+			path:      "/sse",
+			server: func(server *mcp.Server) http.Handler {
+				return mcp.NewSSEHandler(func(*http.Request) *mcp.Server { return server }, nil)
+			},
+		},
+		{
+			name:      "streamablehttp",
+			transport: "streamablehttp",
+			path:      "/mcp",
+			server: func(server *mcp.Server) http.Handler {
+				return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
+					JSONResponse: true,
+				})
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := newBlackboxMCPServer(t)
+			httpServer := httptest.NewServer(requireHeader("X-Test", "from-env-file", tc.server(upstream)))
+			t.Cleanup(httpServer.Close)
+
+			envFile := writeEnvFile(t, `
+GO_MCP_PROXY_URL=`+httpServer.URL+tc.path+`
+GO_MCP_PROXY_TRANSPORT=`+tc.transport+`
+GO_MCP_PROXY_HEADER_X_TEST=from-env-file
+`)
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			cmd := exec.CommandContext(ctx, binaryPath, "--env-file", envFile)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+
+			client := mcp.NewClient(&mcp.Implementation{Name: "blackbox-client", Version: "v0.0.0"}, nil)
+			session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+			if err != nil {
+				t.Fatalf("Connect returned error: %v\nstderr:\n%s", err, stderr.String())
+			}
+			t.Cleanup(func() { session.Close() })
+
+			tools, err := session.ListTools(ctx, &mcp.ListToolsParams{})
+			if err != nil {
+				t.Fatalf("ListTools returned error: %v\nstderr:\n%s", err, stderr.String())
+			}
+			if len(tools.Tools) != 1 || tools.Tools[0].Name != "echo" {
+				t.Fatalf("ListTools = %#v, want one echo tool", tools.Tools)
+			}
+
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{
+				Name:      "echo",
+				Arguments: map[string]any{"message": tc.name},
+			})
+			if err != nil {
+				t.Fatalf("CallTool returned error: %v\nstderr:\n%s", err, stderr.String())
+			}
+			if len(result.Content) != 1 {
+				t.Fatalf("CallTool content length = %d, want 1", len(result.Content))
+			}
+			text, ok := result.Content[0].(*mcp.TextContent)
+			if !ok {
+				t.Fatalf("CallTool content type = %T, want *mcp.TextContent", result.Content[0])
+			}
+			if text.Text != "blackbox echo: "+tc.name {
+				t.Fatalf("CallTool text = %q", text.Text)
+			}
+		})
+	}
+}
+
 func TestEnvFileRejectsInvalidBoolean(t *testing.T) {
 	envFile := writeEnvFile(t, `
 GO_MCP_PROXY_STATELESS=treu
@@ -195,6 +282,43 @@ func writeEnvFile(t *testing.T, content string) string {
 		t.Fatalf("write env file: %v", err)
 	}
 	return path
+}
+
+func newBlackboxMCPServer(t *testing.T) *mcp.Server {
+	t.Helper()
+
+	server := mcp.NewServer(&mcp.Implementation{Name: "blackbox-upstream", Version: "v0.0.1"}, nil)
+	server.AddTool(&mcp.Tool{
+		Name:        "echo",
+		Description: "Echo a message",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"message": map[string]any{"type": "string"},
+			},
+		},
+	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args struct {
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+			return nil, err
+		}
+		return &mcp.CallToolResult{
+			Content: []mcp.Content{&mcp.TextContent{Text: "blackbox echo: " + args.Message}},
+		}, nil
+	})
+	return server
+}
+
+func requireHeader(key, value string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(key) != value {
+			http.Error(w, "missing required header", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func findRepoRoot() (string, error) {
