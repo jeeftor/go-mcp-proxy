@@ -91,6 +91,27 @@ func TestNewClientVerifySSLModes(t *testing.T) {
 	resp.Body.Close()
 }
 
+func TestNewClientUsesInlineCABundlePEM(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	client, err := NewClient(Config{VerifySSL: proxyconfig.VerifySSL{
+		Mode:        proxyconfig.VerifySSLCABundlePEM,
+		CABundlePEM: certificateBundlePEM(server.Certificate()),
+	}})
+	if err != nil {
+		t.Fatalf("NewClient(inline CA bundle) error = %v", err)
+	}
+
+	resp, err := client.Get(server.URL)
+	if err != nil {
+		t.Fatalf("client.Get() with inline CA bundle error = %v", err)
+	}
+	resp.Body.Close()
+}
+
 func TestNewClientAppliesHeadersWithRoundTripper(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("X-Test"); got != "from-config" {
@@ -293,9 +314,12 @@ func writeCertificateBundle(t *testing.T, cert *x509.Certificate) string {
 	t.Helper()
 
 	path := t.TempDir() + "/ca.pem"
-	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
-	if err := os.WriteFile(path, pemBytes, 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(certificateBundlePEM(cert)), 0o600); err != nil {
 		t.Fatalf("write CA bundle: %v", err)
 	}
 	return path
+}
+
+func certificateBundlePEM(cert *x509.Certificate) string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}))
 }

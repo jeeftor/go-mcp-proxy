@@ -334,6 +334,55 @@ func TestParseUsesEnvBackedScalarOptions(t *testing.T) {
 	}
 }
 
+func TestParseUsesEnvBackedInlineCABundlePEM(t *testing.T) {
+	const caBundlePEM = "-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----"
+	t.Setenv("GO_MCP_PROXY_CA_BUNDLE_PEM", caBundlePEM)
+
+	opts, err := ParseArgs([]string{"https://example.com/mcp"})
+	if err != nil {
+		t.Fatalf("ParseArgs returned error: %v", err)
+	}
+	want := proxyconfig.VerifySSL{
+		Mode:        proxyconfig.VerifySSLCABundlePEM,
+		CABundlePEM: caBundlePEM,
+	}
+	if opts.VerifySSL != want {
+		t.Fatalf("VerifySSL = %#v, want %#v", opts.VerifySSL, want)
+	}
+}
+
+func TestParseUsesEnvFileInlineCABundlePEM(t *testing.T) {
+	const caBundlePEM = "-----BEGIN CERTIFICATE-----\\nfake\\n-----END CERTIFICATE-----"
+	envFile := writeTestEnvFile(t, `
+GO_MCP_PROXY_URL=https://example.com/mcp
+GO_MCP_PROXY_CA_BUNDLE_PEM="`+caBundlePEM+`"
+`)
+
+	opts, err := ParseArgs([]string{"--env-file", envFile})
+	if err != nil {
+		t.Fatalf("ParseArgs returned error: %v", err)
+	}
+	want := proxyconfig.VerifySSL{
+		Mode:        proxyconfig.VerifySSLCABundlePEM,
+		CABundlePEM: "-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----",
+	}
+	if opts.VerifySSL != want {
+		t.Fatalf("VerifySSL = %#v, want %#v", opts.VerifySSL, want)
+	}
+}
+
+func TestParseExplicitNoVerifyOverridesInlineCABundlePEM(t *testing.T) {
+	t.Setenv("GO_MCP_PROXY_CA_BUNDLE_PEM", "-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----")
+
+	opts, err := ParseArgs([]string{"--no-verify-ssl", "https://example.com/mcp"})
+	if err != nil {
+		t.Fatalf("ParseArgs returned error: %v", err)
+	}
+	if opts.VerifySSL != (proxyconfig.VerifySSL{Mode: proxyconfig.VerifySSLDisabled}) {
+		t.Fatalf("VerifySSL = %#v, want disabled", opts.VerifySSL)
+	}
+}
+
 func TestParseUsesEnvBackedServerOptions(t *testing.T) {
 	t.Setenv("GO_MCP_PROXY_HOST", "0.0.0.0")
 	t.Setenv("GO_MCP_PROXY_PORT", "8181")

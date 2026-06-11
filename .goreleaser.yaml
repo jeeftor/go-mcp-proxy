@@ -44,6 +44,26 @@ archives:
 checksum:
   name_template: checksums.txt
 
+dockers_v2:
+  - id: go-mcp-proxy
+    dockerfile: Dockerfile
+    ids:
+      - go-mcp-proxy
+    images:
+      - ghcr.io/jeeftor/go-mcp-proxy
+    tags:
+      - "{{ .Tag }}"
+      - latest
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.description: "MCP transport proxy for stdio, SSE, and Streamable HTTP"
+      org.opencontainers.image.source: "{{ .GitURL }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+
 snapshot:
   version_template: "{{ incpatch .Version }}-next"
 

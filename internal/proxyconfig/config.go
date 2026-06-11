@@ -15,15 +15,17 @@ var ErrMissingMCPServers = errors.New("missing mcpServers key")
 type VerifySSLMode string
 
 const (
-	VerifySSLDefault  VerifySSLMode = "default"
-	VerifySSLEnabled  VerifySSLMode = "enabled"
-	VerifySSLDisabled VerifySSLMode = "disabled"
-	VerifySSLCABundle VerifySSLMode = "ca-bundle"
+	VerifySSLDefault     VerifySSLMode = "default"
+	VerifySSLEnabled     VerifySSLMode = "enabled"
+	VerifySSLDisabled    VerifySSLMode = "disabled"
+	VerifySSLCABundle    VerifySSLMode = "ca-bundle"
+	VerifySSLCABundlePEM VerifySSLMode = "ca-bundle-pem"
 )
 
 type VerifySSL struct {
 	Mode         VerifySSLMode
 	CABundlePath string
+	CABundlePEM  string
 }
 
 type ServerOptions struct {

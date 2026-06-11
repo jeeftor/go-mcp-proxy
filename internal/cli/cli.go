@@ -303,6 +303,13 @@ func ParseArgs(args []string) (Options, error) {
 		opts.VerifySSL = proxyconfig.VerifySSL{Mode: proxyconfig.VerifySSLDisabled}
 	} else if verifySSL != "" {
 		opts.VerifySSL = proxyconfig.NormalizeVerifySSL(verifySSL)
+	} else if configIsSet(fileEnv, "ca-bundle-pem") {
+		if caBundlePEM := configValue(fileEnv, v, "ca-bundle-pem"); strings.TrimSpace(caBundlePEM) != "" {
+			opts.VerifySSL = proxyconfig.VerifySSL{
+				Mode:        proxyconfig.VerifySSLCABundlePEM,
+				CABundlePEM: caBundlePEM,
+			}
+		}
 	}
 
 	opts.Headers, err = pairsToMap(rawHeaders, "headers")

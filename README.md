@@ -17,14 +17,57 @@ go run main.go --help
 
 ## Release Builds
 
-This repo includes a GoReleaser v2 configuration for Linux, macOS, and Windows artifacts on amd64 and arm64. The Makefile runs GoReleaser with `go run github.com/goreleaser/goreleaser/v2@v2.16.0` by default; set `GORELEASER=/path/to/goreleaser` to use an installed binary.
+This repo includes a GoReleaser v2 configuration for Linux, macOS, and Windows artifacts on amd64 and arm64. Tagged releases also publish a multi-arch Linux container image to `ghcr.io/jeeftor/go-mcp-proxy`. The Makefile runs GoReleaser with `go run github.com/goreleaser/goreleaser/v2@v2.16.0` by default; set `GORELEASER=/path/to/goreleaser` to use an installed binary.
 
 ```bash
 make release-check
 make release-snapshot
+make container-snapshot
 ```
 
-`make release` builds and publishes tagged release artifacts using the configured GoReleaser publisher credentials. The GitHub release workflow runs GoReleaser for `v*` tags. Use `make release-check` and `make release-snapshot` for local validation without publishing.
+`make release` builds and publishes tagged release artifacts using the configured GoReleaser publisher credentials. The GitHub release workflow runs GoReleaser for `v*` tags. Use `make release-check` for local configuration validation. `make release-snapshot` builds local binary/archive artifacts without Docker. `make container-snapshot` also builds Docker images without publishing and requires a working Docker Buildx setup.
+
+## Container Image
+
+Release tags publish a scratch-based container image:
+
+```bash
+docker pull ghcr.io/jeeftor/go-mcp-proxy:v0.1.1
+docker pull ghcr.io/jeeftor/go-mcp-proxy:latest
+```
+
+The image runs as a non-root user and includes public CA roots. Use environment variables instead of bind-mounted env files when local Docker file sharing is restricted:
+
+```bash
+docker run --rm -i \
+  -e GO_MCP_PROXY_URL=https://ha-mcp.example.com/mcp \
+  -e GO_MCP_PROXY_TRANSPORT=streamablehttp \
+  -e GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_ID=fake-cloudflare-access-client-id \
+  -e GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_SECRET=fake-cloudflare-access-client-secret \
+  ghcr.io/jeeftor/go-mcp-proxy:latest
+```
+
+If the remote server uses a private CA, prefer passing the PEM bundle directly instead of mounting a file:
+
+```bash
+docker run --rm -i \
+  -e GO_MCP_PROXY_URL=https://ha-mcp.example.com/mcp \
+  -e GO_MCP_PROXY_TRANSPORT=streamablehttp \
+  -e GO_MCP_PROXY_CA_BUNDLE_PEM="$(cat ./private-ca-bundle.pem)" \
+  -e GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_ID=fake-cloudflare-access-client-id \
+  -e GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_SECRET=fake-cloudflare-access-client-secret \
+  ghcr.io/jeeftor/go-mcp-proxy:latest
+```
+
+As a temporary local fallback, disable TLS verification explicitly:
+
+```bash
+docker run --rm -i \
+  -e GO_MCP_PROXY_URL=https://ha-mcp.example.com/mcp \
+  -e GO_MCP_PROXY_TRANSPORT=streamablehttp \
+  -e GO_MCP_PROXY_VERIFY_SSL=false \
+  ghcr.io/jeeftor/go-mcp-proxy:latest
+```
 
 ## Remote MCP Server to Stdio
 
@@ -56,6 +99,7 @@ TLS verification defaults to the system trust store. Use a PEM bundle to add pri
 
 ```bash
 go-mcp-proxy --verify-ssl /path/to/ca-bundle.pem https://example.com/sse
+GO_MCP_PROXY_CA_BUNDLE_PEM="$(cat ./ca-bundle.pem)" go-mcp-proxy https://example.com/sse
 go-mcp-proxy --no-verify-ssl https://example.com/sse
 ```
 
@@ -125,11 +169,15 @@ go-mcp-proxy --env-file ./ha-mcp.env
 GO_MCP_PROXY_URL=https://example.com/mcp
 GO_MCP_PROXY_TRANSPORT=streamablehttp
 GO_MCP_PROXY_VERIFY_SSL=/path/to/ca-bundle.pem
+# Or, when file mounts are unavailable, omit GO_MCP_PROXY_VERIFY_SSL and set:
+# GO_MCP_PROXY_CA_BUNDLE_PEM="-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"
 GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_ID=client-id
 GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_SECRET=client-secret
 ```
 
 `GO_MCP_PROXY_HEADER_` variables are converted to HTTP headers by replacing underscores with hyphens. For example, `GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_ID` becomes `CF-Access-Client-Id`. `GO_MCP_PROXY_HEADERS="Key=value,Other=value"` is still supported for compact lists, and `SSE_URL` remains a deprecated alias for `GO_MCP_PROXY_URL`.
+
+`GO_MCP_PROXY_CA_BUNDLE_PEM` accepts the literal PEM contents of a CA bundle and is useful when a container runtime cannot mount files. If `GO_MCP_PROXY_VERIFY_SSL`, `--verify-ssl`, or `--no-verify-ssl` is set, that explicit verification setting takes precedence.
 
 You can also point at the file with `GO_MCP_PROXY_ENV_FILE=/path/to/file.env`.
 

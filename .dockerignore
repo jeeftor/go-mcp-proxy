@@ -1,0 +1,8 @@
+.cache/
+.env
+.env.*
+*.env
+.git/
+bin/
+dist/
+in/

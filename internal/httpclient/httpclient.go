@@ -137,6 +137,13 @@ func newTransport(verifySSL proxyconfig.VerifySSL) (http.RoundTripper, error) {
 		}
 		transport.TLSClientConfig = &tls.Config{RootCAs: roots}
 		return transport, nil
+	case proxyconfig.VerifySSLCABundlePEM:
+		roots, err := certPoolWithPEM([]byte(verifySSL.CABundlePEM), "GO_MCP_PROXY_CA_BUNDLE_PEM")
+		if err != nil {
+			return nil, err
+		}
+		transport.TLSClientConfig = &tls.Config{RootCAs: roots}
+		return transport, nil
 	default:
 		return nil, fmt.Errorf("unsupported verify SSL mode %q", verifySSL.Mode)
 	}
@@ -147,13 +154,16 @@ func loadCABundle(path string) (*x509.CertPool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read CA bundle %q: %w", path, err)
 	}
+	return certPoolWithPEM(pemBytes, fmt.Sprintf("CA bundle %q", path))
+}
 
+func certPoolWithPEM(pemBytes []byte, label string) (*x509.CertPool, error) {
 	roots, err := x509.SystemCertPool()
 	if err != nil || roots == nil {
 		roots = x509.NewCertPool()
 	}
 	if !roots.AppendCertsFromPEM(pemBytes) {
-		return nil, fmt.Errorf("CA bundle %q does not contain any PEM certificates", path)
+		return nil, fmt.Errorf("%s does not contain any PEM certificates", label)
 	}
 	return roots, nil
 }

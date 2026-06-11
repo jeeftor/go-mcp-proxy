@@ -1,4 +1,4 @@
-.PHONY: help check test blackbox live-smoke build release-check release-snapshot release clean
+.PHONY: help check test blackbox live-smoke build release-check release-snapshot container-snapshot release clean
 
 GOCACHE ?= $(CURDIR)/.cache/go-build
 GOMODCACHE ?= $(CURDIR)/.cache/gomod
@@ -25,7 +25,10 @@ build: ## Build go-mcp-proxy.
 release-check: ## Validate the GoReleaser configuration.
 	$(GOENV) $(GORELEASER) check
 
-release-snapshot: ## Build local snapshot release artifacts.
+release-snapshot: ## Build local snapshot release artifacts without Docker images.
+	$(GOENV) $(GORELEASER) release --snapshot --clean --skip=docker
+
+container-snapshot: ## Build local snapshot release artifacts and Docker images.
 	$(GOENV) $(GORELEASER) release --snapshot --clean
 
 release: ## Build tagged release artifacts with GoReleaser.
