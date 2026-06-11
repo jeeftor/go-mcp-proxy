@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jstein/go-mcp-proxy/internal/proxyconfig"
+	"github.com/jeeftor/go-mcp-proxy/internal/proxyconfig"
 )
 
 func TestNewClientUsesUpstreamDefaults(t *testing.T) {

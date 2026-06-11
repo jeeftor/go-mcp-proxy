@@ -22,7 +22,7 @@ func TestRunWithOutputHelp(t *testing.T) {
 	if err := RunWithOutput(context.Background(), []string{"--help"}, &stdout); err != nil {
 		t.Fatalf("RunWithOutput returned error: %v", err)
 	}
-	if got := stdout.String(); !bytes.Contains([]byte(got), []byte("usage: go-mcp-proxy")) || !bytes.Contains([]byte(got), []byte("--transport")) {
+	if got := stdout.String(); !bytes.Contains([]byte(got), []byte("usage:\n")) || !bytes.Contains([]byte(got), []byte("go-mcp-proxy [options] <remote-url>")) || !bytes.Contains([]byte(got), []byte("--transport")) {
 		t.Fatalf("stdout = %q, want usage with transport flag", got)
 	}
 }
@@ -33,7 +33,7 @@ func TestRunWithOutputNoArgsPrintsHelpBeforeMissingTargetError(t *testing.T) {
 	if err == nil {
 		t.Fatal("RunWithOutput returned nil error, want missing target error")
 	}
-	if got := stdout.String(); !bytes.Contains([]byte(got), []byte("usage: go-mcp-proxy")) || !bytes.Contains([]byte(got), []byte("Examples:")) {
+	if got := stdout.String(); !bytes.Contains([]byte(got), []byte("usage:\n")) || !bytes.Contains([]byte(got), []byte("go-mcp-proxy [options] <remote-url>")) || !bytes.Contains([]byte(got), []byte("Examples:")) {
 		t.Fatalf("stdout = %q, want help text", got)
 	}
 	if err.Error() != "Either a command_or_url for a default server or at least one --named-server (or --named-server-config) must be provided for stdio mode." {

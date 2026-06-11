@@ -96,6 +96,10 @@ func TestLoadNamedServerConfig(t *testing.T) {
 				"command": "false",
 				"enabled": false,
 			},
+			"disabled_field": map[string]any{
+				"command":  "false",
+				"disabled": true,
+			},
 		},
 	})
 

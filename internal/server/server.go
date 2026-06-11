@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jstein/go-mcp-proxy/internal/proxyconfig"
+	"github.com/jeeftor/go-mcp-proxy/internal/proxyconfig"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

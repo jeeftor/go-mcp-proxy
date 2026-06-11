@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jstein/go-mcp-proxy/internal/cli"
-	"github.com/jstein/go-mcp-proxy/internal/proxyconfig"
+	"github.com/jeeftor/go-mcp-proxy/internal/cli"
+	"github.com/jeeftor/go-mcp-proxy/internal/proxyconfig"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -225,6 +225,66 @@ func TestServeHTTPReportsResolvedAddressForRandomPort(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for ServeHTTP to stop")
+	}
+}
+
+func TestServeHTTPStopsAfterShutdownTimeoutWithActiveRequest(t *testing.T) {
+	seenAddr := make(chan string, 1)
+	oldReport := reportListeningAddress
+	reportListeningAddress = func(addr string) {
+		seenAddr <- addr
+	}
+	t.Cleanup(func() { reportListeningAddress = oldReport })
+
+	oldShutdownTimeout := shutdownTimeout
+	shutdownTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { shutdownTimeout = oldShutdownTimeout })
+
+	requestStarted := make(chan struct{})
+	blockRequest := make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(requestStarted)
+		w.WriteHeader(http.StatusOK)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		<-blockRequest
+	})
+	t.Cleanup(func() { close(blockRequest) })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- ServeHTTP(ctx, "127.0.0.1", 0, handler)
+	}()
+
+	var addr string
+	select {
+	case addr = <-seenAddr:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for listening address")
+	}
+
+	resp, err := http.Get("http://" + addr)
+	if err != nil {
+		t.Fatalf("GET active request returned error: %v", err)
+	}
+	defer resp.Body.Close()
+
+	select {
+	case <-requestStarted:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for active request")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("ServeHTTP returned error after forced shutdown: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for ServeHTTP to stop with active request")
 	}
 }
 

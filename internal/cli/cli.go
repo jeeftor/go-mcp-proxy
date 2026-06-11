@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/jeeftor/go-mcp-proxy/internal/proxyconfig"
 	"github.com/joho/godotenv"
-	"github.com/jstein/go-mcp-proxy/internal/proxyconfig"
 	"github.com/muesli/termenv"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -26,20 +26,12 @@ func WriteHelpColor(w io.Writer) error {
 	return err
 }
 
-const helpText = `usage: go-mcp-proxy [-h] [--version] [-H KEY VALUE]
-                    [--transport {sse,streamablehttp}] [--client-id CLIENT_ID]
-                    [--client-secret CLIENT_SECRET] [--token-url TOKEN_URL]
-                    [--verify-ssl [VALUE]] [--no-verify-ssl] [-e KEY VALUE]
-                    [--cwd CWD] [--env-file FILE]
-                    [--pass-environment | --no-pass-environment]
-                    [--log-level LEVEL] [--debug | --no-debug]
-                    [--named-server NAME COMMAND_STRING]
-                    [--named-server-config FILE_PATH] [--port PORT] [--host HOST]
-                    [--stateless | --no-stateless] [--sse-port SSE_PORT]
-                    [--sse-host SSE_HOST]
-                    [--allow-origin ALLOW_ORIGIN [ALLOW_ORIGIN ...]]
-                    [--expose-header HEADER]
-                    [command_or_url] [args ...]
+const helpText = `usage:
+  go-mcp-proxy [options] <remote-url>
+  go-mcp-proxy [options] [--] <stdio-command> [args ...]
+  go-mcp-proxy [options] --named-server NAME COMMAND_STRING
+  go-mcp-proxy --help
+  go-mcp-proxy --version
 
 Start the MCP proxy in one of two possible modes: as a client or a server.
 
@@ -51,9 +43,9 @@ options:
   --version             Show the version and exit
   --env-file FILE       Load proxy configuration defaults from a dotenv file. Process environment and CLI flags take precedence.
 
-SSE/StreamableHTTP client options:
+Remote MCP client options:
   -H, --headers KEY VALUE
-                        Headers to pass to the SSE server. Can be used multiple times.
+                        Headers to pass to the remote MCP server. Can be used multiple times.
   --transport {sse,streamablehttp}
                         The transport to use for the client. Default is SSE.
   --client-id CLIENT_ID
@@ -78,15 +70,15 @@ stdio client options:
   --named-server-config FILE_PATH
                         Path to a JSON configuration file for named stdio servers. If provided, this will be the exclusive source for named server definitions, and any --named-server CLI arguments will be ignored.
 
-SSE server options:
-  --port PORT           Port to expose an SSE server on. Default is a random port
-  --host HOST           Host to expose an SSE server on. Default is 127.0.0.1
+HTTP server options:
+  --port PORT           Port to expose the local MCP HTTP server on. Default is a random port
+  --host HOST           Host to expose the local MCP HTTP server on. Default is 127.0.0.1
   --stateless, --no-stateless
                         Enable stateless mode for streamable http transports. Default is False
   --sse-port SSE_PORT   (deprecated) Same as --port
   --sse-host SSE_HOST   (deprecated) Same as --host
   --allow-origin ALLOW_ORIGIN [ALLOW_ORIGIN ...]
-                        Allowed origins for the SSE server. Can be used multiple times. Default is no CORS allowed.
+                        Allowed origins for the local MCP HTTP server. Can be used multiple times. Default is no CORS allowed.
   --expose-header HEADER
                         Headers to expose via Access-Control-Expose-Headers. Defaults to 'Mcp-Session-Id'. Can be used multiple times.
 
@@ -202,7 +194,7 @@ func isHelpItemLine(line string) bool {
 
 func isHelpSection(line string) bool {
 	switch line {
-	case "positional arguments:", "options:", "SSE/StreamableHTTP client options:", "stdio client options:", "SSE server options:", "Examples:":
+	case "positional arguments:", "options:", "Remote MCP client options:", "stdio client options:", "HTTP server options:", "Examples:":
 		return true
 	default:
 		return false
@@ -317,6 +309,11 @@ func ParseArgs(args []string) (Options, error) {
 	if err != nil {
 		return Options{}, err
 	}
+	for key, value := range headerEnv(fileEnv) {
+		if !hasHeader(opts.Headers, key) {
+			opts.Headers[key] = value
+		}
+	}
 	defaultEnvOverrides, err := pairsToMap(rawEnv, "env")
 	if err != nil {
 		return Options{}, err
@@ -353,9 +350,13 @@ func ParseArgs(args []string) (Options, error) {
 		opts.Args = append([]string(nil), commandArgs[1:]...)
 	}
 	if opts.CommandOrURL == "" {
-		opts.CommandOrURL = envValue(fileEnv, "SSE_URL")
+		if configIsSet(fileEnv, "url") {
+			opts.CommandOrURL = configValue(fileEnv, v, "url")
+		} else {
+			opts.CommandOrURL = envValue(fileEnv, "SSE_URL")
+		}
 	}
-	if token := envValue(fileEnv, "API_ACCESS_TOKEN"); token != "" {
+	if token := envValue(fileEnv, "API_ACCESS_TOKEN"); token != "" && !hasHeader(opts.Headers, "Authorization") {
 		opts.Headers["Authorization"] = "Bearer " + token
 	}
 	if opts.CommandOrURL == "" && opts.NamedServerConfig == "" && len(rawNamedServers) == 0 {
@@ -466,7 +467,9 @@ func applyEnvDefaults(cmd *cobra.Command, v *viper.Viper, fileEnv map[string]str
 		if err != nil {
 			return err
 		}
-		_ = cmd.Flags().Set("stateless", fmt.Sprintf("%t", value))
+		if err := setFlagValue(cmd, "stateless", "stateless", fmt.Sprintf("%t", value)); err != nil {
+			return err
+		}
 	}
 	if !cmd.Flags().Changed("stateless") {
 		value, err := configBool(fileEnv, "no-stateless")
@@ -474,20 +477,30 @@ func applyEnvDefaults(cmd *cobra.Command, v *viper.Viper, fileEnv map[string]str
 			return err
 		}
 		if value {
-			_ = cmd.Flags().Set("stateless", "false")
+			if err := setFlagValue(cmd, "no-stateless", "stateless", "false"); err != nil {
+				return err
+			}
 		}
 	}
 	if !cmd.Flags().Changed("host") && configIsSet(fileEnv, "host") {
-		_ = cmd.Flags().Set("host", configValue(fileEnv, v, "host"))
+		if err := setFlagValue(cmd, "host", "host", configValue(fileEnv, v, "host")); err != nil {
+			return err
+		}
 	}
 	if !cmd.Flags().Changed("port") && configIsSet(fileEnv, "port") {
-		_ = cmd.Flags().Set("port", configValue(fileEnv, v, "port"))
+		if err := setFlagValue(cmd, "port", "port", configValue(fileEnv, v, "port")); err != nil {
+			return err
+		}
 	}
 	if !cmd.Flags().Changed("sse-host") && configIsSet(fileEnv, "sse-host") {
-		_ = cmd.Flags().Set("sse-host", configValue(fileEnv, v, "sse-host"))
+		if err := setFlagValue(cmd, "sse-host", "sse-host", configValue(fileEnv, v, "sse-host")); err != nil {
+			return err
+		}
 	}
 	if !cmd.Flags().Changed("sse-port") && configIsSet(fileEnv, "sse-port") {
-		_ = cmd.Flags().Set("sse-port", configValue(fileEnv, v, "sse-port"))
+		if err := setFlagValue(cmd, "sse-port", "sse-port", configValue(fileEnv, v, "sse-port")); err != nil {
+			return err
+		}
 	}
 	if !cmd.Flags().Changed("log-level") && configIsSet(fileEnv, "log-level") {
 		var level logLevelValue
@@ -503,6 +516,13 @@ func setStringFromConfig(cmd *cobra.Command, v *viper.Viper, fileEnv map[string]
 	if !cmd.Flags().Changed(name) && configIsSet(fileEnv, name) {
 		*dst = configValue(fileEnv, v, name)
 	}
+}
+
+func setFlagValue(cmd *cobra.Command, envKeyName, flagName, value string) error {
+	if err := cmd.Flags().Set(flagName, value); err != nil {
+		return fmt.Errorf("invalid %s: %w", envName(envKeyName), err)
+	}
+	return nil
 }
 
 func configList(fileEnv map[string]string, name string) []string {
@@ -570,6 +590,48 @@ func envIsSet(name string) bool {
 
 func envName(name string) string {
 	return "GO_MCP_PROXY_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+}
+
+func headerEnv(fileEnv map[string]string) map[string]string {
+	const prefix = "GO_MCP_PROXY_HEADER_"
+	values := map[string]string{}
+	for key, value := range fileEnv {
+		if strings.HasPrefix(key, prefix) && value != "" {
+			values[key] = value
+		}
+	}
+	for _, entry := range os.Environ() {
+		key, value, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		key = strings.ToUpper(key)
+		if strings.HasPrefix(key, prefix) && value != "" {
+			values[key] = value
+		}
+	}
+
+	headers := make(map[string]string, len(values))
+	for key, value := range values {
+		headers[headerNameFromEnvSuffix(strings.TrimPrefix(key, prefix))] = value
+	}
+	return headers
+}
+
+func headerNameFromEnvSuffix(suffix string) string {
+	parts := strings.Split(suffix, "_")
+	for i, part := range parts {
+		part = strings.ToLower(part)
+		if part == "" {
+			continue
+		}
+		if part == "cf" {
+			parts[i] = "CF"
+			continue
+		}
+		parts[i] = strings.ToUpper(part[:1]) + part[1:]
+	}
+	return strings.Join(parts, "-")
 }
 
 func addFlags(cmd *cobra.Command, opts *Options, rawHeaders, rawEnv, rawNamedServers *[]string, verifySSL *string, noVerifySSL *bool, allowOrigins, exposeHeaders *[]string, cwd *string) {
@@ -770,6 +832,15 @@ func pairsToMap(values []string, flagName string) (map[string]string, error) {
 		out[key] = val
 	}
 	return out, nil
+}
+
+func hasHeader(headers map[string]string, want string) bool {
+	for key := range headers {
+		if strings.EqualFold(key, want) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseNamedServers(values []string, baseEnv map[string]string) (map[string]proxyconfig.StdioServer, error) {

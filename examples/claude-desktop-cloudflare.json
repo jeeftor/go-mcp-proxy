@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "home-assistant": {
+      "command": "/path/to/go-mcp-proxy",
+      "args": [
+        "--env-file",
+        "/path/to/ha-mcp.env"
+      ]
+    }
+  }
+}

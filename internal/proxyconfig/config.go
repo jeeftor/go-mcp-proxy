@@ -121,15 +121,16 @@ func LoadNamedServerConfig(path string, baseEnv map[string]string) (map[string]S
 			return nil, fmt.Errorf("invalid named server %q in %s: %w", name, path, err)
 		}
 		var serverConfig struct {
-			Command string            `json:"command"`
-			Args    []string          `json:"args"`
-			Env     map[string]string `json:"env"`
-			Enabled *bool             `json:"enabled"`
+			Command  string            `json:"command"`
+			Args     []string          `json:"args"`
+			Env      map[string]string `json:"env"`
+			Enabled  *bool             `json:"enabled"`
+			Disabled bool              `json:"disabled"`
 		}
 		if err := json.Unmarshal(rawServer, &serverConfig); err != nil {
 			return nil, fmt.Errorf("invalid named server %q in %s: %w", name, path, err)
 		}
-		if serverConfig.Enabled != nil && !*serverConfig.Enabled {
+		if serverConfig.Disabled || (serverConfig.Enabled != nil && !*serverConfig.Enabled) {
 			continue
 		}
 		if serverConfig.Command == "" {

@@ -24,7 +24,7 @@ make release-check
 make release-snapshot
 ```
 
-`make release` builds tagged release artifacts. SCM publishing is disabled in `.goreleaser.yaml` because this local repository does not have a remote configured yet. Remove `release.disable: true` and configure a GitHub, GitLab, or Gitea remote before publishing releases.
+`make release` builds tagged release artifacts. SCM publishing is disabled in `.goreleaser.yaml` so local release checks cannot publish accidentally. Remove `release.disable: true` only when you are intentionally cutting a public release from the configured remote.
 
 ## Remote MCP Server to Stdio
 
@@ -36,7 +36,7 @@ go-mcp-proxy --transport streamablehttp https://example.com/mcp
 go-mcp-proxy -H Authorization 'Bearer YOUR_TOKEN' https://example.com/sse
 ```
 
-`API_ACCESS_TOKEN` can be used instead of an explicit Authorization header:
+`API_ACCESS_TOKEN` can be used instead of an explicit Authorization header. If you pass an `Authorization` header with `-H`, that explicit header is preserved.
 
 ```bash
 API_ACCESS_TOKEN=YOUR_TOKEN go-mcp-proxy https://example.com/sse
@@ -61,7 +61,26 @@ go-mcp-proxy --no-verify-ssl https://example.com/sse
 
 ### Cloudflare Access Example
 
-For an MCP server protected by Cloudflare Access, pass the Access service-token headers and any required CA bundle:
+For an MCP server protected by Cloudflare Access, pass the Access service-token headers and any required CA bundle.
+For a reusable one-shot profile, start from `examples/remote-streamablehttp-cloudflare.env.example`:
+
+```dotenv
+GO_MCP_PROXY_URL=https://ha-mcp.example.com/mcp
+GO_MCP_PROXY_TRANSPORT=streamablehttp
+GO_MCP_PROXY_VERIFY_SSL=/path/to/private-ca-bundle.pem
+GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_ID=fake-cloudflare-access-client-id
+GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_SECRET=fake-cloudflare-access-client-secret
+```
+
+Then run:
+
+```bash
+go-mcp-proxy --env-file ./ha-mcp.env
+```
+
+For an SSE endpoint, use `examples/remote-sse-cloudflare.env.example` or set `GO_MCP_PROXY_TRANSPORT=sse`.
+
+The same configuration can be written as explicit CLI flags:
 
 ```bash
 : "${HA_MCP_URL:?HA_MCP_URL is required}"
@@ -77,9 +96,7 @@ go-mcp-proxy \
   "$HA_MCP_URL"
 ```
 
-For an SSE endpoint, omit `--transport streamablehttp` or set `--transport sse`.
-
-Claude Desktop style configuration:
+Claude Desktop style configuration can point at the env file:
 
 ```json
 {
@@ -87,17 +104,8 @@ Claude Desktop style configuration:
     "home-assistant": {
       "command": "/path/to/go-mcp-proxy",
       "args": [
-        "--transport",
-        "streamablehttp",
-        "--verify-ssl",
-        "/path/to/ca-bundle.pem",
-        "-H",
-        "CF-Access-Client-Id",
-        "client-id",
-        "-H",
-        "CF-Access-Client-Secret",
-        "client-secret",
-        "https://example.com/mcp"
+        "--env-file",
+        "/path/to/ha-mcp.env"
       ]
     }
   }
@@ -107,18 +115,21 @@ Claude Desktop style configuration:
 
 ### Env File
 
-Use `--env-file` to load proxy configuration defaults from one dotenv-style file. Real environment variables override values from the file, and explicit CLI flags override both.
+Use `--env-file` to load proxy configuration defaults from one dotenv-style file. Real environment variables override values from the file, and explicit CLI flags override both. Invalid boolean or numeric values fail during startup instead of silently falling back to defaults.
 
 ```bash
 go-mcp-proxy --env-file ./ha-mcp.env
 ```
 
 ```dotenv
+GO_MCP_PROXY_URL=https://example.com/mcp
 GO_MCP_PROXY_TRANSPORT=streamablehttp
 GO_MCP_PROXY_VERIFY_SSL=/path/to/ca-bundle.pem
-GO_MCP_PROXY_HEADERS="CF-Access-Client-Id=client-id,CF-Access-Client-Secret=client-secret"
-SSE_URL=https://example.com/mcp
+GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_ID=client-id
+GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_SECRET=client-secret
 ```
+
+`GO_MCP_PROXY_HEADER_` variables are converted to HTTP headers by replacing underscores with hyphens. For example, `GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_ID` becomes `CF-Access-Client-Id`. `GO_MCP_PROXY_HEADERS="Key=value,Other=value"` is still supported for compact lists, and `SSE_URL` remains a deprecated alias for `GO_MCP_PROXY_URL`.
 
 You can also point at the file with `GO_MCP_PROXY_ENV_FILE=/path/to/file.env`.
 
@@ -194,7 +205,7 @@ go-mcp-proxy --port 8080 --named-server-config ./servers.json
 }
 ```
 
-`enabled: false` skips an entry. `timeout` and `transportType` may be present in MCP client configs, but this proxy ignores them and always treats named servers as stdio commands.
+`enabled: false` and `disabled: true` skip an entry. `timeout` and `transportType` may be present in MCP client configs, but this proxy ignores them and always treats named servers as stdio commands.
 
 ## Options
 
@@ -240,6 +251,7 @@ Logging:
 ## Verification
 
 ```bash
+make check
 make test
 make blackbox
 make build

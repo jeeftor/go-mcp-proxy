@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/jstein/go-mcp-proxy/internal/cli"
-	"github.com/jstein/go-mcp-proxy/internal/runtime"
+	"github.com/jeeftor/go-mcp-proxy/internal/cli"
+	"github.com/jeeftor/go-mcp-proxy/internal/runtime"
 )
 
 var Version = "0.1.0"

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jstein/go-mcp-proxy/internal/proxyconfig"
+	"github.com/jeeftor/go-mcp-proxy/internal/proxyconfig"
 )
 
 func TestWriteHelpMatchesMCPProxySurface(t *testing.T) {
@@ -20,17 +20,17 @@ func TestWriteHelpMatchesMCPProxySurface(t *testing.T) {
 	got := help.String()
 
 	wantContains := []string{
-		"usage: go-mcp-proxy [-h] [--version] [-H KEY VALUE]",
-		"[--transport {sse,streamablehttp}] [--client-id CLIENT_ID]",
-		"[--allow-origin ALLOW_ORIGIN [ALLOW_ORIGIN ...]]",
-		"[command_or_url] [args ...]",
+		"usage:",
+		"go-mcp-proxy [options] <remote-url>",
+		"go-mcp-proxy [options] [--] <stdio-command> [args ...]",
+		"go-mcp-proxy [options] --named-server NAME COMMAND_STRING",
 		"Start the MCP proxy in one of two possible modes: as a client or a server.",
 		"positional arguments:",
 		"command_or_url        Command or URL to connect to.",
 		"options:",
 		"-h, --help            show this help message and exit",
 		"--env-file FILE       Load proxy configuration defaults from a dotenv file.",
-		"SSE/StreamableHTTP client options:",
+		"Remote MCP client options:",
 		"-H, --headers KEY VALUE",
 		"--transport {sse,streamablehttp}",
 		"--verify-ssl [VALUE]",
@@ -38,7 +38,7 @@ func TestWriteHelpMatchesMCPProxySurface(t *testing.T) {
 		"args                  Any extra arguments to the command to spawn the default server.",
 		"--pass-environment, --no-pass-environment",
 		"--debug, --no-debug",
-		"SSE server options:",
+		"HTTP server options:",
 		"--stateless, --no-stateless",
 		"Examples:",
 		"go-mcp-proxy --transport streamablehttp http://localhost:8080/mcp",
@@ -84,7 +84,7 @@ func TestWriteHelpColorStylesColumnsSeparately(t *testing.T) {
 		t.Fatalf("--verify-ssl line does not style flag and description as separate columns:\n%s", got)
 	}
 
-	wantWrappedDescription := regexp.MustCompile(`(?m)^                        \x1b\[[0-9;]*mHeaders to pass to the SSE server\.`)
+	wantWrappedDescription := regexp.MustCompile(`(?m)^                        \x1b\[[0-9;]*mHeaders to pass to the remote MCP server\.`)
 	if !wantWrappedDescription.MatchString(got) {
 		t.Fatalf("wrapped description line is not styled as a description:\n%s", got)
 	}
@@ -136,6 +136,45 @@ SSE_URL=https://example.com/mcp
 	wantHeaders := map[string]string{
 		"CF-Access-Client-Id":     "file-id",
 		"CF-Access-Client-Secret": "file-secret",
+	}
+	if !reflect.DeepEqual(opts.Headers, wantHeaders) {
+		t.Fatalf("Headers = %#v, want %#v", opts.Headers, wantHeaders)
+	}
+}
+
+func TestParseUsesEnvFileProxyURL(t *testing.T) {
+	envFile := writeTestEnvFile(t, `
+GO_MCP_PROXY_TRANSPORT=streamablehttp
+GO_MCP_PROXY_URL=https://example.com/mcp
+`)
+
+	opts, err := ParseArgs([]string{"--env-file", envFile})
+	if err != nil {
+		t.Fatalf("ParseArgs returned error: %v", err)
+	}
+	if opts.CommandOrURL != "https://example.com/mcp" {
+		t.Fatalf("CommandOrURL = %q, want GO_MCP_PROXY_URL", opts.CommandOrURL)
+	}
+	if opts.Transport != TransportStreamableHTTP {
+		t.Fatalf("Transport = %s, want streamablehttp", opts.Transport)
+	}
+}
+
+func TestParseUsesEnvFileHeaderVariables(t *testing.T) {
+	envFile := writeTestEnvFile(t, `
+GO_MCP_PROXY_URL=https://example.com/mcp
+GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_ID=fake-client-id
+GO_MCP_PROXY_HEADER_CF_ACCESS_CLIENT_SECRET=fake-client-secret
+`)
+
+	opts, err := ParseArgs([]string{"--env-file", envFile})
+	if err != nil {
+		t.Fatalf("ParseArgs returned error: %v", err)
+	}
+
+	wantHeaders := map[string]string{
+		"CF-Access-Client-Id":     "fake-client-id",
+		"CF-Access-Client-Secret": "fake-client-secret",
 	}
 	if !reflect.DeepEqual(opts.Headers, wantHeaders) {
 		t.Fatalf("Headers = %#v, want %#v", opts.Headers, wantHeaders)
@@ -608,5 +647,42 @@ func TestParseUsesAPIAccessTokenEnv(t *testing.T) {
 	}
 	if opts.Headers["Authorization"] != "Bearer token-value" {
 		t.Fatalf("Authorization = %q", opts.Headers["Authorization"])
+	}
+}
+
+func TestParseExplicitAuthorizationHeaderOverridesAPIAccessTokenEnv(t *testing.T) {
+	t.Setenv("API_ACCESS_TOKEN", "token-value")
+
+	opts, err := ParseArgs([]string{
+		"-H", "Authorization", "Bearer cli-token",
+		"https://example.com/sse",
+	})
+	if err != nil {
+		t.Fatalf("ParseArgs returned error: %v", err)
+	}
+	if opts.Headers["Authorization"] != "Bearer cli-token" {
+		t.Fatalf("Authorization = %q, want explicit CLI header", opts.Headers["Authorization"])
+	}
+}
+
+func TestParseRejectsInvalidEnvBackedNumericOptions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  string
+	}{
+		{name: "port", key: "GO_MCP_PROXY_PORT"},
+		{name: "sse-port", key: "GO_MCP_PROXY_SSE_PORT"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(tc.key, "not-a-number")
+
+			_, err := ParseArgs([]string{"uvx", "mcp-server-fetch"})
+			if err == nil {
+				t.Fatal("ParseArgs returned nil error, want invalid numeric option error")
+			}
+			if !strings.Contains(err.Error(), tc.key) {
+				t.Fatalf("error = %v, want env key context %s", err, tc.key)
+			}
+		})
 	}
 }

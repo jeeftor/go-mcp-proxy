@@ -10,12 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
-	"github.com/jstein/go-mcp-proxy/internal/cli"
-	"github.com/jstein/go-mcp-proxy/internal/httpclient"
-	"github.com/jstein/go-mcp-proxy/internal/mcpproxy"
-	"github.com/jstein/go-mcp-proxy/internal/proxyconfig"
-	httpserver "github.com/jstein/go-mcp-proxy/internal/server"
+	"github.com/jeeftor/go-mcp-proxy/internal/cli"
+	"github.com/jeeftor/go-mcp-proxy/internal/httpclient"
+	"github.com/jeeftor/go-mcp-proxy/internal/mcpproxy"
+	"github.com/jeeftor/go-mcp-proxy/internal/proxyconfig"
+	httpserver "github.com/jeeftor/go-mcp-proxy/internal/server"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -28,6 +29,8 @@ type Runner struct {
 var reportListeningAddress = func(addr string) {
 	slog.Info("serving MCP proxy", "addr", addr)
 }
+
+var shutdownTimeout = 5 * time.Second
 
 func (r Runner) Run(ctx context.Context, opts cli.Options) error {
 	switch opts.Mode {
@@ -164,7 +167,11 @@ func ServeHTTP(ctx context.Context, host string, port int, handler http.Handler)
 	server := &http.Server{Handler: handler}
 	go func() {
 		<-ctx.Done()
-		_ = server.Shutdown(context.Background())
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			_ = server.Close()
+		}
 	}()
 	if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err

@@ -48,7 +48,7 @@ func TestHelpPrintsPlainHelpWithoutTTY(t *testing.T) {
 	if result.exitCode != 0 {
 		t.Fatalf("exit code = %d, want 0\nstderr:\n%s", result.exitCode, result.stderr)
 	}
-	if !strings.Contains(result.stdout, "usage: go-mcp-proxy") {
+	if !strings.Contains(result.stdout, "usage:\n") || !strings.Contains(result.stdout, "go-mcp-proxy [options] <remote-url>") {
 		t.Fatalf("stdout missing usage:\n%s", result.stdout)
 	}
 	for _, want := range []string{
@@ -87,7 +87,7 @@ func TestMissingTargetPrintsHelpAndError(t *testing.T) {
 	if result.exitCode != 1 {
 		t.Fatalf("exit code = %d, want 1", result.exitCode)
 	}
-	if !strings.Contains(result.stdout, "usage: go-mcp-proxy") {
+	if !strings.Contains(result.stdout, "usage:\n") || !strings.Contains(result.stdout, "go-mcp-proxy [options] <remote-url>") {
 		t.Fatalf("stdout missing help:\n%s", result.stdout)
 	}
 	if !strings.Contains(result.stderr, "Either a command_or_url") {

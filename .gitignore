@@ -2,10 +2,9 @@
 .env
 .env.*
 *.env
-in/*.env
+in/
 !.env.example
 !*.env.example
-!in/*.env.example
 
 # Build and release output
 .cache/

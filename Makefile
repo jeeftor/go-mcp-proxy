@@ -1,4 +1,4 @@
-.PHONY: help test blackbox build release-check release-snapshot release clean
+.PHONY: help check test blackbox build release-check release-snapshot release clean
 
 GOCACHE ?= $(CURDIR)/.cache/go-build
 GOMODCACHE ?= $(CURDIR)/.cache/gomod
@@ -7,6 +7,8 @@ GORELEASER ?= go run github.com/goreleaser/goreleaser/v2@v2.16.0
 
 help: ## Show available targets.
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ {printf "%-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+check: test blackbox build release-check ## Run the standard verification suite.
 
 test: ## Run Go tests.
 	$(GOENV) go test ./...

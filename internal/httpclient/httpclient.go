@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jstein/go-mcp-proxy/internal/proxyconfig"
+	"github.com/jeeftor/go-mcp-proxy/internal/proxyconfig"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
 )

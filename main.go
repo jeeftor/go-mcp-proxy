@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/jstein/go-mcp-proxy/internal/app"
+	"github.com/jeeftor/go-mcp-proxy/internal/app"
 )
 
 func main() {
