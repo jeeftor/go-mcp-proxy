@@ -727,7 +727,8 @@ func normalizePairFlags(args []string) ([]string, error) {
 func isKnownFlag(value string) bool {
 	name, _, _ := strings.Cut(value, "=")
 	switch name {
-	case "-H", "--headers",
+	case "-h", "--help",
+		"-H", "--headers",
 		"-e", "--env",
 		"--named-server",
 		"--version",
